@@ -251,7 +251,7 @@ input[type=date]{border:2px solid var(--line);background:var(--surface);border-r
 @keyframes spin{to{transform:rotate(360deg)}}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:60;max-width:92%;background:var(--ink);color:var(--surface);padding:11px 16px;border-radius:12px;font-size:14px;font-weight:600;box-shadow:var(--shadow);text-align:center}
 </style>
-<script src="/_aistudio-iframe.js?v=29045eb3"></script></head>
+<script src="/_aistudio-iframe.js?v=659ba4cc"></script></head>
 <body>
 <div class="wrap" id="app">
   <div class="loader-box" style="margin-top:40px">
@@ -406,7 +406,8 @@ window.APIFY_CONFIG = {
       question: question,
       courseName: (contexte && contexte.courseName) || "",
       sectionName: (contexte && contexte.sectionName) || "",
-      history: (contexte && contexte.history) || []
+      history: (contexte && contexte.history) || [],
+      localContext: (contexte && contexte.localContext) || []
     });
     var host = (window.location && window.location.hostname) || "";
     var isGithubPages = /\.github\.io$/i.test(host) || window.location.protocol === "file:";
@@ -997,26 +998,72 @@ window.SECTIONS_OFFICIELLES = [
     ecrireStoreCacheIA(store);
   }
 
-  function rechercherDansCoursLocal(query){
-    var c = courseCache.get(data.course);
-    if (!c || !c.parts) return [];
-    var mots = normaliserRequeteIA(query).split(' ').filter(function(w){ return w.length >= 3; });
+  var STOP_WORDS_FR = {
+    les:1,des:1,une:1,est:1,sont:1,que:1,qui:1,quoi:1,quel:1,quels:1,quelle:1,quelles:1,
+    dans:1,pour:1,par:1,sur:1,avec:1,sans:1,sous:1,entre:1,chez:1,vers:1,comment:1,pourquoi:1,
+    combien:1,quand:1,donner:1,citer:1,citez:1,expliquer:1,explique:1,definir:1,definition:1,
+    cours:1,exetat:1,rdc:1,aux:1,ces:1,ses:1,mes:1,tes:1,nos:1,vos:1,leur:1,leurs:1,
+    tout:1,tous:1,toute:1,toutes:1,plus:1,elle:1,etre:1,avoir:1,fait:1,faire:1,peut:1,
+    comme:1,dont:1,mais:1,aussi:1,bien:1,tres:1,cela:1,cette:1,ceci:1,alors:1,donc:1,
+    selon:1,apres:1,avant:1,autre:1,autres:1,meme:1,memes:1,reponse:1,question:1,quelque:1
+  };
+  function matchMot(paddedHay, m){
+    return paddedHay.indexOf(' ' + m + ' ') !== -1 || (m.length >= 4 && paddedHay.indexOf(' ' + m) !== -1);
+  }
+  function rechercherDansCoursLocal(query, preferredCourseId){
+    var mots = normaliserRequeteIA(query).split(' ').filter(function(w){
+      return w.length >= 3 && !STOP_WORDS_FR[w];
+    });
+    if (!mots.length) {
+      mots = normaliserRequeteIA(query).split(' ').filter(function(w){ return w.length >= 2 && !STOP_WORDS_FR[w]; });
+    }
     if (!mots.length) return [];
+
+    var coursesToScan = [];
+    var cid = preferredCourseId || data.course;
+    if (cid && courseCache.has(cid)) coursesToScan.push(courseCache.get(cid));
+    courseCache.forEach(function(cObj, key){
+      if (key !== cid) coursesToScan.push(cObj);
+    });
+    if (!coursesToScan.length) return [];
+
+    var minMatched = mots.length >= 3 ? 2 : 1;
     var hits = [];
-    c.parts.forEach(function(p){
-      p.ch.forEach(function(ch){
-        ch.ls.forEach(function(l){
-          l.c.forEach(function(item){
-            var hay = normaliserRequeteIA(l.t + ' ' + item.q + ' ' + item.a);
-            var score = 0;
-            mots.forEach(function(m){ if (hay.indexOf(m) !== -1) score++; });
-            if (score > 0) hits.push({ score: score, lesson: label(l), q: item.q, a: item.a });
+    coursesToScan.forEach(function(c, cIdx){
+      var courseBonus = (cIdx === 0) ? 1.5 : 0;
+      (c.parts || []).forEach(function(p){
+        (p.ch || []).forEach(function(ch){
+          (ch.ls || []).forEach(function(l){
+            var titleHay = ' ' + normaliserRequeteIA(ch.t + ' ' + l.t) + ' ';
+            (l.c || []).forEach(function(item){
+              var qHay = ' ' + normaliserRequeteIA(item.q) + ' ';
+              var aHay = ' ' + normaliserRequeteIA(item.a + (Array.isArray(item.ok) ? ' ' + item.ok.join(' ') : '')) + ' ';
+              var score = 0, matchedWords = 0;
+              mots.forEach(function(m){
+                var hitT = matchMot(titleHay, m), hitQ = matchMot(qHay, m), hitA = matchMot(aHay, m);
+                if (hitT || hitQ || hitA) matchedWords++;
+                if (hitT) score += 2;
+                if (hitQ) score += 4;
+                if (hitA) score += 1;
+              });
+              if (matchedWords >= minMatched && score >= 3) {
+                hits.push({
+                  score: score + courseBonus,
+                  course: c.name || c.id,
+                  chap: ch.t || '',
+                  lesson: label(l),
+                  q: item.q,
+                  a: item.a,
+                  ok: Array.isArray(item.ok) ? item.ok.slice(0, 3) : []
+                });
+              }
+            });
           });
         });
       });
     });
     hits.sort(function(a, b){ return b.score - a.score; });
-    return hits.slice(0, 3);
+    return hits.slice(0, 5);
   }
 
   // Vérification de l'essai 7 jours Chat IA
@@ -1864,7 +1911,7 @@ window.SECTIONS_OFFICIELLES = [
 
     var ctx = ui.chatContext || { courseId: curCourse().id, courseName: curCourse().name, sectionName: '' };
     var cleCache = (ctx.courseId || ctx.sectionName || 'global') + '|' + normaliserRequeteIA(q);
-    var localHits = rechercherDansCoursLocal(q);
+    var localHits = rechercherDansCoursLocal(q, ctx.courseId);
 
     function pushHistory(ans, fromCache){
       ui.chatHistory.push({ q: q, a: ans, fromCache: !!fromCache });
@@ -1875,7 +1922,7 @@ window.SECTIONS_OFFICIELLES = [
     var cached = obtenirCacheIA(cleCache);
     if (cached) {
       pushHistory(cached, true);
-      ui.apifyState = { loading: false, query: '', answer: cached, fromCache: true, localHits: localHits };
+      ui.apifyState = { loading: false, query: '', answer: cached, fromCache: true, localHits: localHits.slice(0, 3) };
       majZoneApify();
       var inp = document.getElementById('champApify'); if (inp) inp.value = '';
       return;
@@ -1887,7 +1934,7 @@ window.SECTIONS_OFFICIELLES = [
         ? "Vous êtes hors-ligne. Voici les fiches officielles correspondantes déjà disponibles sur votre appareil :"
         : "Vous êtes hors-ligne et cette question n’est pas encore en cache. Reconnectez-vous pour interroger le Chat IA.";
       pushHistory(offMsg, false);
-      ui.apifyState = { loading: false, query: '', answer: offMsg, fromCache: false, localHits: localHits };
+      ui.apifyState = { loading: false, query: '', answer: offMsg, fromCache: false, localHits: localHits.slice(0, 3) };
       majZoneApify();
       return;
     }
@@ -1897,7 +1944,7 @@ window.SECTIONS_OFFICIELLES = [
     activeAiAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var abortTimer = activeAiAbort ? setTimeout(function(){ activeAiAbort.abort(); }, 22000) : null;
 
-    ui.apifyState = { loading: true, query: q, answer: '', fromCache: false, localHits: localHits };
+    ui.apifyState = { loading: true, query: q, answer: '', fromCache: false, localHits: localHits.slice(0, 3) };
     majZoneApify();
 
     try {
@@ -1905,7 +1952,10 @@ window.SECTIONS_OFFICIELLES = [
         courseId: ctx.courseId || "",
         courseName: ctx.courseName || "",
         sectionName: ctx.sectionName || "",
-        history: (ui.chatHistory || []).slice(-4)
+        history: (ui.chatHistory || []).slice(-4),
+        localContext: localHits.map(function(h){
+          return { course: h.course, chap: h.chap, lesson: h.lesson, q: h.q, a: h.a, ok: h.ok };
+        })
       };
       var res = await window.APIFY_CONFIG.interroger(q, reqCtx, activeAiAbort ? activeAiAbort.signal : undefined);
       if (abortTimer) clearTimeout(abortTimer);
@@ -1914,14 +1964,14 @@ window.SECTIONS_OFFICIELLES = [
         enregistrerCacheIA(cleCache, res.answer);
       }
       pushHistory(ans, false);
-      ui.apifyState = { loading: false, query: '', answer: ans, fromCache: false, localHits: localHits };
+      ui.apifyState = { loading: false, query: '', answer: ans, fromCache: false, localHits: localHits.slice(0, 3) };
       var ch2 = document.getElementById('champApify'); if (ch2) ch2.value = '';
       majZoneApify();
     } catch (err) {
       if (abortTimer) clearTimeout(abortTimer);
       var errMsg = "Impossible de joindre le Chat IA (" + (err && err.message ? err.message : 'erreur réseau') + ").";
       pushHistory(errMsg, false);
-      ui.apifyState = { loading: false, query: q, answer: errMsg, fromCache: false, localHits: localHits };
+      ui.apifyState = { loading: false, query: q, answer: errMsg, fromCache: false, localHits: localHits.slice(0, 3) };
       majZoneApify();
     }
   }
