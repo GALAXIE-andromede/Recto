@@ -1,0 +1,8 @@
+{
+  "name": "recto-rdc",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@google/genai": "^2.32.0"
+  }
+}
