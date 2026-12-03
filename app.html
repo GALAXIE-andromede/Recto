@@ -469,7 +469,7 @@ window.SECTIONS_OFFICIELLES = [
     section: "Tronc Commun (Général)",
     cours: [
       { id: "geo", nom: "Géographie", dispo: true, fichier: "geographie_data.js" },
-      { id: "histoire_ecm", nom: "Histoire + E.C.M", dispo: false },
+      { id: "histoire_ecm", nom: "Histoire + E.C.M", dispo: true, fichier: "histoire_ecm_data.js" },
       { id: "francais", nom: "Français", dispo: false },
       { id: "anglais", nom: "Anglais", dispo: false }
     ]
@@ -558,7 +558,7 @@ window.SECTIONS_OFFICIELLES = [
   /* --- Cache LRU en mémoire pour les cours --- */
   var courseCache = new Map();
   var loadingPromises = {};
-  var BASE_COURSE_TOTALS = { geo: 350, chimie: 1200 };
+  var BASE_COURSE_TOTALS = { geo: 350, chimie: 1200, histoire_ecm: 500 };
   var courseTotalsMem = {};
 
   function getCourseMeta(id){
@@ -575,6 +575,11 @@ window.SECTIONS_OFFICIELLES = [
     var info = getCourseMeta(id);
     if (info && info.meta.fichier) return info.meta.fichier;
     return id + '_data.js';
+  }
+
+  function estCoursDispo(c){
+    if (!c) return false;
+    return !!(c.dispo || courseCache.has(c.id) || (typeof data !== 'undefined' && data && ((data.detectedCourses && data.detectedCourses[c.id]) || (data.courseTotalsCache && data.courseTotalsCache[c.id] > 0))));
   }
 
   function countCourseQuestions(norm){
@@ -826,6 +831,7 @@ window.SECTIONS_OFFICIELLES = [
   if (!data.prog) data.prog = {};
   if (!data.decks) data.decks = [];
   if (!data.courseTotalsCache) data.courseTotalsCache = {};
+  if (!data.detectedCourses) data.detectedCourses = {};
   if (!data.mistakes) data.mistakes = {};
   if (!data.srs) data.srs = {};
   if (!data.favs) data.favs = {};
@@ -934,7 +940,7 @@ window.SECTIONS_OFFICIELLES = [
   function sectionProgressStats(sec){
     var k = 0, t = 0, coursDispo = 0;
     (sec.cours || []).forEach(function(c){
-      if (c.dispo || courseCache.has(c.id)) coursDispo++;
+      if (estCoursDispo(c)) coursDispo++;
       var st = courseProgressStats(c.id);
       k += st.k;
       t += st.t;
@@ -1775,7 +1781,7 @@ window.SECTIONS_OFFICIELLES = [
         '<div class="acc-content">';
       sec.cours.forEach(function(c){
         var estActif = (data.course === c.id);
-        var estDispo = !!c.dispo || courseCache.has(c.id);
+        var estDispo = estCoursDispo(c);
         var cp = estDispo ? courseProgressStats(c.id) : null;
         html += '<div class="cours-item' + (estActif ? ' actif' : '') + '">' +
           '<div class="cours-info"><span>' + esc(c.nom) + '</span>' +
@@ -1894,6 +1900,57 @@ window.SECTIONS_OFFICIELLES = [
       ui.loadError = err.message || "Erreur lors du chargement du cours.";
       render();
     }
+  }
+
+  var lastCourseScanAt = 0;
+  var courseScanPromise = null;
+  function detecterNouveauxCours(force){
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
+    var now = Date.now();
+    if (!force && lastCourseScanAt && (now - lastCourseScanAt) < 30000) return Promise.resolve(false);
+    if (courseScanPromise) return courseScanPromise;
+    lastCourseScanAt = now;
+
+    var candidats = [];
+    window.SECTIONS_OFFICIELLES.forEach(function(sec){
+      (sec.cours || []).forEach(function(c){
+        if (c && !c.dispo) candidats.push(c);
+      });
+    });
+    if (!candidats.length) return Promise.resolve(false);
+
+    courseScanPromise = Promise.all(candidats.map(function(c){
+      var url = './' + courseFileName(c.id);
+      return fetch(url, { method: 'HEAD', cache: 'no-store' }).then(function(res){
+        var ct = (res.headers && res.headers.get('content-type')) || '';
+        return { id: c.id, ok: !!(res.ok && /(javascript|ecmascript)/i.test(ct)) };
+      }).catch(function(){
+        return { id: c.id, ok: null };
+      });
+    })).then(function(results){
+      courseScanPromise = null;
+      var changed = false;
+      if (!data.detectedCourses) data.detectedCourses = {};
+      results.forEach(function(r){
+        if (r.ok === true && !data.detectedCourses[r.id]) {
+          data.detectedCourses[r.id] = true;
+          changed = true;
+        } else if (r.ok === false && data.detectedCourses[r.id]) {
+          delete data.detectedCourses[r.id];
+          changed = true;
+        }
+      });
+      if (changed) {
+        save();
+        majTiroirSections();
+        if (ui.view === 'progress' || ui.view === 'landing') render();
+      }
+      return changed;
+    }).catch(function(){
+      courseScanPromise = null;
+      return false;
+    });
+    return courseScanPromise;
   }
 
   async function executerRechercheIA(questionTexte){
@@ -2088,6 +2145,7 @@ window.SECTIONS_OFFICIELLES = [
     else if (a === 'ouvrirTiroir') {
       document.getElementById('drawer').classList.add('ouvert');
       document.getElementById('drawerBackdrop').classList.add('ouvert');
+      detecterNouveauxCours(false);
     }
     else if (a === 'fermerTiroir') {
       document.getElementById('drawer').classList.remove('ouvert');
@@ -2101,6 +2159,7 @@ window.SECTIONS_OFFICIELLES = [
       majTiroirSections();
       document.getElementById('drawer').classList.add('ouvert');
       document.getElementById('drawerBackdrop').classList.add('ouvert');
+      detecterNouveauxCours(false);
     }
     else if (a === 'reviserLecon') {
       var rec = indexerLecons()[id];
@@ -2286,7 +2345,7 @@ window.SECTIONS_OFFICIELLES = [
     }
     else if (a === 'choisirCours') {
       var metaInfo = getCourseMeta(id);
-      if (metaInfo && (metaInfo.meta.dispo || courseCache.has(id))) {
+      if (metaInfo && estCoursDispo(metaInfo.meta)) {
         await ouvrirCoursParId(id);
       } else {
         afficherToast("Cette matière fait partie du programme officiel. Son fichier de questions sera bientôt disponible.");
@@ -2311,7 +2370,10 @@ window.SECTIONS_OFFICIELLES = [
     }
   });
 
-  window.addEventListener('online', function(){ if (ui.view !== 'study') render(); });
+  window.addEventListener('online', function(){
+    detecterNouveauxCours(true);
+    if (ui.view !== 'study') render();
+  });
   window.addEventListener('offline', function(){ if (ui.view !== 'study') render(); });
   window.addEventListener('beforeinstallprompt', function(e){
     e.preventDefault();
@@ -2325,6 +2387,7 @@ window.SECTIONS_OFFICIELLES = [
   render();
   // Préchargement silencieux du dernier cours utilisé pour une ouverture instantanée
   chargerCours(data.course || 'geo').catch(function(){});
+  setTimeout(function(){ detecterNouveauxCours(false); }, 450);
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     window.addEventListener('load', function(){
