@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v7';
 const SHELL_CACHE = 'recto-shell-' + CACHE_VERSION;
 const COURSES_CACHE = 'recto-courses-' + CACHE_VERSION;
 const FONTS_CACHE = 'recto-fonts-' + CACHE_VERSION;
@@ -68,8 +68,14 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Ne jamais mettre en cache les appels API dynamiques (Apify / MaishaPay)
-  if (url.pathname.startsWith('/api/')) return;
+  // Ne jamais mettre en cache les appels API dynamiques ni les modules Vite dev
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/node_modules/') ||
+    url.search
+  ) return;
 
   // Navigation & app.html : Network-First avec fallback hors-ligne sur app.html
   if (req.mode === 'navigate' || url.pathname.endsWith('/app.html') || url.pathname === '/') {
@@ -84,7 +90,7 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() =>
           caches.match(req).then((r) => r || caches.match('./app.html')).then((r) =>
-            r || new Response('<h1>Mode hors-ligne</h1><p>Ouvrez app.html en ligne une premiÃ¨re fois pour lâ€™enregistrer.</p>', {
+            r || new Response('<h1>Mode hors-ligne</h1><p>Ouvrez app.html en ligne une première fois pour l’enregistrer.</p>', {
               status: 503,
               headers: { 'Content-Type': 'text/html; charset=utf-8' }
             })
@@ -94,7 +100,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Fichiers de cours (*_data.js) : Stale-While-Revalidate dans le cache dÃ©diÃ© des cours
+  // Fichiers de cours (*_data.js) : Stale-While-Revalidate dans le cache dédié des cours
   if (/_data\.js$/i.test(url.pathname)) {
     event.respondWith(
       caches.open(COURSES_CACHE).then((cache) =>
@@ -114,7 +120,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Autres assets statiques (manifest, icÃ´nes, etc.) : Cache-First avec mise Ã  jour en arriÃ¨re-plan
+  // Autres assets statiques (manifest, icônes, etc.) : Cache-First avec mise à jour en arrière-plan
   event.respondWith(
     caches.open(SHELL_CACHE).then((cache) =>
       cache.match(req).then((cached) => {
