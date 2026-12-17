@@ -2,6 +2,27 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<script>
+  (function() {
+    var CURRENT_VERSION = '2026.12.17_v14';
+    try {
+      var savedVersion = localStorage.getItem('recto_pwa_version');
+      if (savedVersion !== CURRENT_VERSION) {
+        localStorage.setItem('recto_pwa_version', CURRENT_VERSION);
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.getRegistrations().then(function(regs) {
+            regs.forEach(function(r) { r.unregister(); });
+          }).catch(function() {});
+        }
+        if ('caches' in window) {
+          caches.keys().then(function(keys) {
+            keys.forEach(function(k) { caches.delete(k); });
+          }).catch(function() {});
+        }
+      }
+    } catch(e) {}
+  })();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0A5C78">
 <link rel="manifest" href="manifest.webmanifest">
@@ -251,7 +272,7 @@ input[type=date]{border:2px solid var(--line);background:var(--surface);border-r
 @keyframes spin{to{transform:rotate(360deg)}}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:60;max-width:92%;background:var(--ink);color:var(--surface);padding:11px 16px;border-radius:12px;font-size:14px;font-weight:600;box-shadow:var(--shadow);text-align:center}
 </style>
-<script src="/_aistudio-iframe.js?v=659ba4cc"></script></head>
+<script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
 <body>
 <div class="wrap" id="app">
   <div class="loader-box" style="margin-top:40px">
@@ -470,8 +491,8 @@ window.SECTIONS_OFFICIELLES = [
     cours: [
       { id: "geo", nom: "Géographie", dispo: true, fichier: "geographie_data.js" },
       { id: "histoire_ecm", nom: "Histoire + E.C.M", dispo: true, fichier: "histoire_ecm_data.js" },
-      { id: "francais", nom: "Français", dispo: false },
-      { id: "anglais", nom: "Anglais", dispo: false }
+      { id: "francais", nom: "Français", dispo: true, fichier: "francais_data.js" },
+      { id: "anglais", nom: "Anglais", dispo: true, fichier: "anglais_data.js" }
     ]
   },
   {
@@ -487,18 +508,18 @@ window.SECTIONS_OFFICIELLES = [
   {
     section: "Section Littéraire",
     cours: [
-      { id: "latin", nom: "Latin", dispo: false },
-      { id: "philosophie", nom: "Philosophie", dispo: false },
-      { id: "francais_lit", nom: "Français approfondi", dispo: false },
-      { id: "anglais_lit", nom: "Anglais approfondi", dispo: false }
+      { id: "latin", nom: "Latin classique", dispo: true, fichier: "latin_data.js" },
+      { id: "philosophie", nom: "Philosophie", dispo: true, fichier: "philosophie_data.js" },
+      { id: "francais_lit", nom: "Français approfondi", dispo: true, fichier: "francais_approfondi_data.js" },
+      { id: "anglais_lit", nom: "Anglais approfondi", dispo: true, fichier: "anglais_approfondi_data.js" }
     ]
   },
   {
     section: "Section Pédagogie Générale",
     cours: [
-      { id: "pedagogie", nom: "Pédagogie", dispo: false },
-      { id: "psychologie", nom: "Psychologie", dispo: false },
-      { id: "didactiques", nom: "Didactiques", dispo: false }
+      { id: "pedagogie", nom: "Pédagogie", dispo: true, fichier: "pedagogie_data.js" },
+      { id: "psychologie", nom: "Psychologie", dispo: true, fichier: "psychologie_data.js" },
+      { id: "didactiques", nom: "Didactiques", dispo: true, fichier: "didactiques_data.js" }
     ]
   },
   {
@@ -516,7 +537,7 @@ window.SECTIONS_OFFICIELLES = [
       { id: "sociologie", nom: "Sociologie", dispo: false },
       { id: "animation", nom: "Animation rurale/urbaine", dispo: false },
       { id: "legislation_sociale", nom: "Législation sociale", dispo: false },
-      { id: "psychologie_sociale", nom: "Psychologie sociale", dispo: false }
+      { id: "psychologie_sociale", nom: "Psychologie sociale", dispo: true, fichier: "psychologie_sociale_data.js" }
     ]
   },
   {
@@ -533,7 +554,7 @@ window.SECTIONS_OFFICIELLES = [
     cours: [
       { id: "phytotechnie", nom: "Phytotechnie", dispo: false },
       { id: "zootechnie", nom: "Zootechnie", dispo: false },
-      { id: "pedologie", nom: "Pédologie", dispo: false },
+      { id: "pedologie", nom: "Pédologie", dispo: true, fichier: "pedologie_data.js" },
       { id: "pathologie_animale", nom: "Pathologie animale", dispo: false }
     ]
   }
@@ -558,7 +579,7 @@ window.SECTIONS_OFFICIELLES = [
   /* --- Cache LRU en mémoire pour les cours --- */
   var courseCache = new Map();
   var loadingPromises = {};
-  var BASE_COURSE_TOTALS = { geo: 350, chimie: 1200, histoire_ecm: 500 };
+  var BASE_COURSE_TOTALS = { anglais_lit: 500, anglais: 300, geo: 350, chimie: 1200, histoire_ecm: 500, pedagogie: 500, philosophie: 150, psychologie: 500, didactiques: 750, francais: 300, francais_lit: 300, psychologie_sociale: 300, latin: 500, pedologie: 250 };
   var courseTotalsMem = {};
 
   function getCourseMeta(id){
@@ -579,7 +600,7 @@ window.SECTIONS_OFFICIELLES = [
 
   function estCoursDispo(c){
     if (!c) return false;
-    return !!(c.dispo || courseCache.has(c.id) || (typeof data !== 'undefined' && data && ((data.detectedCourses && data.detectedCourses[c.id]) || (data.courseTotalsCache && data.courseTotalsCache[c.id] > 0))));
+    return !!(c.dispo || (BASE_COURSE_TOTALS && BASE_COURSE_TOTALS[c.id] > 0) || courseCache.has(c.id) || (typeof data !== 'undefined' && data && ((data.detectedCourses && data.detectedCourses[c.id]) || (data.courseTotalsCache && data.courseTotalsCache[c.id] > 0))));
   }
 
   function countCourseQuestions(norm){
@@ -1923,7 +1944,7 @@ window.SECTIONS_OFFICIELLES = [
       var url = './' + courseFileName(c.id);
       return fetch(url, { method: 'HEAD', cache: 'no-store' }).then(function(res){
         var ct = (res.headers && res.headers.get('content-type')) || '';
-        return { id: c.id, ok: !!(res.ok && /(javascript|ecmascript)/i.test(ct)) };
+        return { id: c.id, ok: !!(res.ok && !/(text\/html)/i.test(ct)) };
       }).catch(function(){
         return { id: c.id, ok: null };
       });
@@ -2389,7 +2410,8 @@ window.SECTIONS_OFFICIELLES = [
   chargerCours(data.course || 'geo').catch(function(){});
   setTimeout(function(){ detecterNouveauxCours(false); }, 450);
 
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  var estPreviewAiStudio = /^ais-(dev|pre)-/i.test(location.hostname) || location.port === '3000';
+  if ('serviceWorker' in navigator && !estPreviewAiStudio && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     window.addEventListener('load', function(){
       try {
         navigator.serviceWorker.register('./sw.js').then(function(reg){
@@ -2397,6 +2419,12 @@ window.SECTIONS_OFFICIELLES = [
         }).catch(function(){});
       } catch (e) {}
     });
+  } else if ('serviceWorker' in navigator && estPreviewAiStudio) {
+    try {
+      navigator.serviceWorker.getRegistrations().then(function(regs){
+        regs.forEach(function(r){ r.unregister().catch(function(){}); });
+      }).catch(function(){});
+    } catch (e) {}
   }
 })();
 </script>
