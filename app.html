@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
   (function() {
-    var CURRENT_VERSION = '2026.12.17_v14';
+    var CURRENT_VERSION = '2026.12.18_v16';
     try {
       var savedVersion = localStorage.getItem('recto_pwa_version');
       if (savedVersion !== CURRENT_VERSION) {
@@ -80,6 +80,8 @@ h1{font-size:28px;font-weight:700}h2{font-size:24px;font-weight:700}h3{font-size
 .btn[disabled]{opacity:.55;cursor:not-allowed}
 .btn.ghost{background:transparent;color:var(--brand)}.btn.small{min-height:44px;padding:0 14px;font-size:14.5px}.btn.full{display:flex;width:100%}
 .btn.good{background:var(--good-bg);border-color:var(--good);color:var(--good)}.btn.bad{background:var(--bad-bg);border-color:var(--bad);color:var(--bad)}.btn.light{background:#fff;border-color:#fff;color:#0A4A62}
+.btn.whatsapp{background:#25D366;border-color:#25D366;color:#FFFFFF}
+.btn.whatsapp:hover{background:#20BA5A;border-color:#20BA5A}
 .link{background:none;border:0;padding:8px 0;min-height:44px;color:var(--brand);font-weight:700;text-align:left}.link.danger{color:var(--bad)}
 .chip{border:1.5px solid var(--t3);background:transparent;color:var(--ink);border-radius:999px;min-height:40px;padding:0 14px;font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .chip.mini{min-height:34px;padding:0 10px;font-size:13px}
@@ -271,6 +273,13 @@ input[type=date]{border:2px solid var(--line);background:var(--surface);border-r
 .spinner{width:34px;height:34px;border:3.5px solid var(--brand-soft);border-top-color:var(--brand);border-radius:50%;margin:0 auto 12px;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:60;max-width:92%;background:var(--ink);color:var(--surface);padding:11px 16px;border-radius:12px;font-size:14px;font-weight:600;box-shadow:var(--shadow);text-align:center}
+
+/* Partage WhatsApp & Code QR */
+.partage-box{text-align:center;padding:4px 0}
+.qr-cadre{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;background:#FFFFFF;padding:12px;border-radius:18px;border:2px solid var(--line);box-shadow:var(--shadow);margin:12px auto 8px}
+.qr-cadre canvas{display:block;margin:0 auto;border-radius:8px;max-width:100%;height:auto}
+.share-url-box{display:flex;gap:6px;margin:12px 0;background:var(--surface2);padding:6px 8px;border-radius:12px;border:1px solid var(--line);align-items:center}
+.share-url-box input{flex:1;background:transparent;border:0;font-size:13px;padding:4px 6px;font-family:monospace;color:var(--ink);outline:none;min-width:0}
 </style>
 <script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
 <body>
@@ -290,6 +299,13 @@ input[type=date]{border:2px solid var(--line);background:var(--surface);border-r
     <button class="iconbtn" data-a="fermerTiroir" aria-label="Fermer le menu">✕</button>
   </div>
   <p class="sub">Sélectionnez votre filière pour dérouler les matières et accéder au Chat IA :</p>
+  <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0 16px">
+    <button class="btn small full whatsapp" data-a="ouvrirModalePartage" style="min-height:42px;font-size:13.5px">📲 Partager sur WhatsApp &amp; Code QR</button>
+    <div style="display:flex;gap:8px">
+      <button class="btn small ghost" data-a="forcerDetectionCours" style="flex:1;min-height:38px;padding:0 8px;font-size:12.5px" title="Rechercher tout nouveau fichier déployé sur GitHub / Vercel">🔄 Vérifier les cours</button>
+      <label class="btn small ghost" style="flex:1;min-height:38px;padding:0 8px;font-size:12.5px;cursor:pointer;margin:0;display:flex;align-items:center;justify-content:center" title="Importer un fichier xxx_data.js reçu sur WhatsApp ou Bluetooth">📂 Importer .js<input type="file" id="importFichierCours" accept=".js" style="display:none"></label>
+    </div>
+  </div>
   <div id="tiroirSections"></div>
 </aside>
 
@@ -483,79 +499,329 @@ window.APIFY_CONFIG = {
 };
 
 /* ==============================================================
+   GÉNÉRATEUR CODE QR AUTONOME EN PUR JAVASCRIPT (SANS CDN)
+   Standard ISO/IEC 18004 (Versions 1-10, Correction M)
+   ============================================================== */
+window.RECTO_QR = (function(){
+  var EXP = new Uint8Array(256), LOG = new Uint8Array(256);
+  for (var i = 0, x = 1; i < 256; i++) {
+    EXP[i] = x; LOG[x] = i;
+    x = (x << 1) ^ (x & 128 ? 0x11d : 0);
+  }
+  function gmult(a, b){ return (a === 0 || b === 0) ? 0 : EXP[(LOG[a] + LOG[b]) % 255]; }
+
+  function rsGenPoly(deg){
+    var poly = [1];
+    for (var i = 0; i < deg; i++) {
+      var next = new Array(poly.length + 1).fill(0);
+      var factor = EXP[i];
+      for (var j = 0; j < poly.length; j++) {
+        next[j] ^= gmult(poly[j], factor);
+        next[j + 1] ^= poly[j];
+      }
+      poly = next;
+    }
+    return poly;
+  }
+
+  function rsCalc(data, numEc){
+    var gen = rsGenPoly(numEc);
+    var msg = new Uint8Array(data.length + numEc);
+    msg.set(data);
+    for (var i = 0; i < data.length; i++) {
+      var coef = msg[i];
+      if (coef !== 0) {
+        for (var j = 0; j < gen.length; j++) msg[i + j] ^= gmult(gen[j], coef);
+      }
+    }
+    return msg.slice(data.length);
+  }
+
+  var SPECS = {
+    1:  { total: 26,  ec: 10, b1: 1, d1: 16, b2: 0, d2: 0 },
+    2:  { total: 44,  ec: 16, b1: 1, d1: 28, b2: 0, d2: 0 },
+    3:  { total: 70,  ec: 26, b1: 1, d1: 44, b2: 0, d2: 0 },
+    4:  { total: 100, ec: 18, b1: 2, d1: 32, b2: 0, d2: 0 },
+    5:  { total: 134, ec: 24, b1: 2, d1: 43, b2: 0, d2: 0 },
+    6:  { total: 172, ec: 16, b1: 4, d1: 27, b2: 0, d2: 0 },
+    7:  { total: 196, ec: 18, b1: 4, d1: 31, b2: 0, d2: 0 },
+    8:  { total: 242, ec: 22, b1: 2, d1: 38, b2: 2, d2: 39 },
+    9:  { total: 292, ec: 22, b1: 3, d1: 36, b2: 2, d2: 37 },
+    10: { total: 346, ec: 26, b1: 4, d1: 43, b2: 1, d2: 44 }
+  };
+
+  function encodeUtf8(str){
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str);
+    var arr = [];
+    for (var i = 0; i < str.length; i++) {
+      var c = str.charCodeAt(i);
+      if (c < 128) arr.push(c);
+      else if (c < 2048) { arr.push((c >> 6) | 192); arr.push((c & 63) | 128); }
+      else { arr.push((c >> 12) | 224); arr.push(((c >> 6) & 63) | 128); arr.push((c & 63) | 128); }
+    }
+    return new Uint8Array(arr);
+  }
+
+  function genererMatrice(text){
+    var rawBytes = encodeUtf8(text);
+    var dataLen = rawBytes.length;
+    var ver = 0;
+    for (var v = 1; v <= 10; v++) {
+      var sp = SPECS[v];
+      var maxData = (sp.b1 * sp.d1) + (sp.b2 * sp.d2);
+      var headerBits = 4 + (v >= 10 ? 16 : 8);
+      var cap = maxData - Math.ceil(headerBits / 8);
+      if (dataLen <= cap) { ver = v; break; }
+    }
+    if (!ver) ver = 10;
+    var spec = SPECS[ver];
+    var totalDataBytes = (spec.b1 * spec.d1) + (spec.b2 * spec.d2);
+
+    var bits = [];
+    function put(val, len){
+      for (var i = 0; i < len; i++) bits.push((val >>> (len - 1 - i)) & 1);
+    }
+    put(0x4, 4); // Mode octet (Byte mode)
+    put(dataLen, ver >= 10 ? 16 : 8);
+    for (var i = 0; i < dataLen; i++) put(rawBytes[i], 8);
+    var maxBits = totalDataBytes * 8;
+    var term = Math.min(4, maxBits - bits.length);
+    put(0, term);
+    if (bits.length % 8 !== 0) put(0, 8 - (bits.length % 8));
+    var pad = [0xEC, 0x11], padIdx = 0;
+    while (bits.length < maxBits) { put(pad[padIdx % 2], 8); padIdx++; }
+
+    var dataCodewords = new Uint8Array(Math.ceil(bits.length / 8));
+    for (var i = 0; i < bits.length; i++) {
+      if (bits[i]) dataCodewords[i >>> 3] |= (0x80 >>> (i & 7));
+    }
+
+    var blocks = [];
+    var byteOff = 0;
+    for (var b = 0; b < spec.b1; b++) {
+      var blk = dataCodewords.slice(byteOff, byteOff + spec.d1);
+      blocks.push({ data: blk, ec: rsCalc(blk, spec.ec) });
+      byteOff += spec.d1;
+    }
+    for (var b = 0; b < spec.b2; b++) {
+      var blk = dataCodewords.slice(byteOff, byteOff + spec.d2);
+      blocks.push({ data: blk, ec: rsCalc(blk, spec.ec) });
+      byteOff += spec.d2;
+    }
+
+    var interleaved = [];
+    var maxD = Math.max(spec.d1, spec.d2);
+    for (var i = 0; i < maxD; i++) {
+      for (var b = 0; b < blocks.length; b++) {
+        if (i < blocks[b].data.length) interleaved.push(blocks[b].data[i]);
+      }
+    }
+    for (var i = 0; i < spec.ec; i++) {
+      for (var b = 0; b < blocks.length; b++) interleaved.push(blocks[b].ec[i]);
+    }
+
+    var size = 17 + 4 * ver;
+    var matrix = [], isFn = [];
+    for (var r = 0; r < size; r++) {
+      matrix.push(new Int8Array(size).fill(-1));
+      isFn.push(new Uint8Array(size).fill(0));
+    }
+    function setFn(r, c, val){ matrix[r][c] = val; isFn[r][c] = 1; }
+
+    function addFinder(top, left){
+      for (var r = -1; r <= 7; r++) {
+        for (var c = -1; c <= 7; c++) {
+          var row = top + r, col = left + c;
+          if (row >= 0 && row < size && col >= 0 && col < size) {
+            if (r >= 0 && r <= 6 && c >= 0 && c <= 6) {
+              var isB = (r === 0 || r === 6 || c === 0 || c === 6);
+              var isC = (r >= 2 && r <= 4 && c >= 2 && c <= 4);
+              setFn(row, col, (isB || isC) ? 1 : 0);
+            } else setFn(row, col, 0);
+          }
+        }
+      }
+    }
+    addFinder(0, 0); addFinder(0, size - 7); addFinder(size - 7, 0);
+
+    for (var i = 8; i < size - 8; i++) {
+      if (!isFn[6][i]) setFn(6, i, i % 2 === 0 ? 1 : 0);
+      if (!isFn[i][6]) setFn(i, 6, i % 2 === 0 ? 1 : 0);
+    }
+    setFn(4 * ver + 9, 8, 1);
+
+    var ALIGN = {
+      2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34],
+      7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50]
+    };
+    var apos = ALIGN[ver] || [];
+    for (var i = 0; i < apos.length; i++) {
+      for (var j = 0; j < apos.length; j++) {
+        var ar = apos[i], ac = apos[j];
+        if (isFn[ar][ac]) continue;
+        for (var r = -2; r <= 2; r++) {
+          for (var c = -2; c <= 2; c++) {
+            var isEdge = (Math.abs(r) === 2 || Math.abs(c) === 2);
+            var isCore = (r === 0 && c === 0);
+            setFn(ar + r, ac + c, (isEdge || isCore) ? 1 : 0);
+          }
+        }
+      }
+    }
+
+    for (var i = 0; i < 9; i++) { if (!isFn[8][i]) isFn[8][i] = 1; if (!isFn[i][8]) isFn[i][8] = 1; }
+    for (var i = 0; i < 8; i++) { if (!isFn[8][size - 1 - i]) isFn[8][size - 1 - i] = 1; if (!isFn[size - 1 - i][8]) isFn[size - 1 - i][8] = 1; }
+
+    var bitArr = [];
+    for (var i = 0; i < interleaved.length; i++) {
+      for (var b = 7; b >= 0; b--) bitArr.push((interleaved[i] >>> b) & 1);
+    }
+
+    var bitIdx = 0, dir = -1, col = size - 1;
+    while (col > 0) {
+      if (col === 6) col--;
+      for (var step = 0; step < size; step++) {
+        var row = (dir === -1) ? (size - 1 - step) : step;
+        for (var cOff = 0; cOff < 2; cOff++) {
+          var c = col - cOff;
+          if (!isFn[row][c]) matrix[row][c] = (bitIdx < bitArr.length) ? bitArr[bitIdx++] : 0;
+        }
+      }
+      dir = -dir; col -= 2;
+    }
+
+    // Masque 0 : (r + c) % 2 === 0
+    for (var r = 0; r < size; r++) {
+      for (var c = 0; c < size; c++) {
+        if (!isFn[r][c] && (r + c) % 2 === 0) matrix[r][c] ^= 1;
+      }
+    }
+
+    // Format info : ECL M (00), masque 0 (000)
+    var fmtData = 0;
+    var d = fmtData << 10;
+    for (var i = 4; i >= 0; i--) {
+      if ((d >>> (i + 10)) & 1) d ^= (0x537 << i);
+    }
+    var fmtBits = ((fmtData << 10) | d) ^ 0x5412;
+    var c1 = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+    var c2 = [[size-1,8],[size-2,8],[size-3,8],[size-4,8],[size-5,8],[size-6,8],[size-7,8],[8,size-8],[8,size-7],[8,size-6],[8,size-5],[8,size-4],[8,size-3],[8,size-2],[8,size-1]];
+    for (var i = 0; i < 15; i++) {
+      var bit = (fmtBits >>> i) & 1;
+      matrix[c1[i][0]][c1[i][1]] = bit;
+      matrix[c2[i][0]][c2[i][1]] = bit;
+    }
+    return { size: size, matrix: matrix };
+  }
+
+  function dessiner(canvas, text, pixelSize){
+    if (!canvas) return;
+    try {
+      pixelSize = pixelSize || 210;
+      var qr = genererMatrice(text);
+      var margin = 4;
+      var totalModules = qr.size + margin * 2;
+      var dpr = window.devicePixelRatio || 1;
+      canvas.width = pixelSize * dpr;
+      canvas.height = pixelSize * dpr;
+      canvas.style.width = pixelSize + 'px';
+      canvas.style.height = pixelSize + 'px';
+      var ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, pixelSize, pixelSize);
+      var modSize = pixelSize / totalModules;
+      ctx.fillStyle = '#0E2A38';
+      for (var r = 0; r < qr.size; r++) {
+        for (var c = 0; c < qr.size; c++) {
+          if (qr.matrix[r][c] === 1) {
+            ctx.fillRect((c + margin) * modSize, (r + margin) * modSize, modSize + 0.35, modSize + 0.35);
+          }
+        }
+      }
+    } catch(err) {
+      console.warn("Échec génération QR Code:", err);
+    }
+  }
+
+  return { genererMatrice: genererMatrice, dessiner: dessiner };
+})();
+
+/* ==============================================================
    CATALOGUE OFFICIEL DES 8 SECTIONS DE L'EXÉTAT RDC (32 COURS)
+   Cartographie complète de tous les cours et fichiers cibles
    ============================================================== */
 window.SECTIONS_OFFICIELLES = [
   {
     section: "Tronc Commun (Général)",
     cours: [
-      { id: "geo", nom: "Géographie", dispo: true, fichier: "geographie_data.js" },
-      { id: "histoire_ecm", nom: "Histoire + E.C.M", dispo: true, fichier: "histoire_ecm_data.js" },
-      { id: "francais", nom: "Français", dispo: true, fichier: "francais_data.js" },
-      { id: "anglais", nom: "Anglais", dispo: true, fichier: "anglais_data.js" }
+      { id: "geo", nom: "Géographie", dispo: true, fichier: "geographie_data.js", fichiers: ["geographie_data.js", "geo_data.js"] },
+      { id: "histoire_ecm", nom: "Histoire + E.C.M", dispo: true, fichier: "histoire_ecm_data.js", fichiers: ["histoire_ecm_data.js", "histoire_data.js", "ecm_data.js"] },
+      { id: "francais", nom: "Français", dispo: true, fichier: "francais_data.js", fichiers: ["francais_data.js"] },
+      { id: "anglais", nom: "Anglais", dispo: true, fichier: "anglais_data.js", fichiers: ["anglais_data.js"] }
     ]
   },
   {
     section: "Section Scientifique",
     cours: [
-      { id: "chimie", nom: "Chimie", dispo: true, fichier: "chimie_data.js" },
-      { id: "maths", nom: "Mathématiques", dispo: false },
-      { id: "physique", nom: "Physique", dispo: false },
-      { id: "biologie", nom: "Biologie", dispo: false },
-      { id: "geologie", nom: "Géologie", dispo: false }
+      { id: "chimie", nom: "Chimie", dispo: true, fichier: "chimie_data.js", fichiers: ["chimie_data.js"] },
+      { id: "maths", nom: "Mathématiques", dispo: false, fichier: "mathematiques_data.js", fichiers: ["mathematiques_data.js", "maths_data.js", "mathematique_data.js"] },
+      { id: "physique", nom: "Physique", dispo: false, fichier: "physique_data.js", fichiers: ["physique_data.js"] },
+      { id: "biologie", nom: "Biologie", dispo: false, fichier: "biologie_data.js", fichiers: ["biologie_data.js", "bio_data.js"] },
+      { id: "geologie", nom: "Géologie", dispo: false, fichier: "geologie_data.js", fichiers: ["geologie_data.js", "geo_sciences_data.js"] }
     ]
   },
   {
     section: "Section Littéraire",
     cours: [
-      { id: "latin", nom: "Latin classique", dispo: true, fichier: "latin_data.js" },
-      { id: "philosophie", nom: "Philosophie", dispo: true, fichier: "philosophie_data.js" },
-      { id: "francais_lit", nom: "Français approfondi", dispo: true, fichier: "francais_approfondi_data.js" },
-      { id: "anglais_lit", nom: "Anglais approfondi", dispo: true, fichier: "anglais_approfondi_data.js" }
+      { id: "latin", nom: "Latin classique", dispo: true, fichier: "latin_data.js", fichiers: ["latin_data.js"] },
+      { id: "philosophie", nom: "Philosophie", dispo: true, fichier: "philosophie_data.js", fichiers: ["philosophie_data.js", "philo_data.js"] },
+      { id: "francais_lit", nom: "Français approfondi", dispo: true, fichier: "francais_approfondi_data.js", fichiers: ["francais_approfondi_data.js", "francais_lit_data.js"] },
+      { id: "anglais_lit", nom: "Anglais approfondi", dispo: true, fichier: "anglais_approfondi_data.js", fichiers: ["anglais_approfondi_data.js", "anglais_lit_data.js"] }
     ]
   },
   {
     section: "Section Pédagogie Générale",
     cours: [
-      { id: "pedagogie", nom: "Pédagogie", dispo: true, fichier: "pedagogie_data.js" },
-      { id: "psychologie", nom: "Psychologie", dispo: true, fichier: "psychologie_data.js" },
-      { id: "didactiques", nom: "Didactiques", dispo: true, fichier: "didactiques_data.js" }
+      { id: "pedagogie", nom: "Pédagogie", dispo: true, fichier: "pedagogie_data.js", fichiers: ["pedagogie_data.js"] },
+      { id: "psychologie", nom: "Psychologie", dispo: true, fichier: "psychologie_data.js", fichiers: ["psychologie_data.js", "psycho_data.js"] },
+      { id: "didactiques", nom: "Didactiques", dispo: true, fichier: "didactiques_data.js", fichiers: ["didactiques_data.js", "didactique_data.js"] }
     ]
   },
   {
     section: "Section Commerciale & Gestion",
     cours: [
-      { id: "comptabilite", nom: "Comptabilité", dispo: false },
-      { id: "economie_politique", nom: "Économie politique", dispo: false },
-      { id: "droit", nom: "Droit", dispo: false },
-      { id: "maths_financieres", nom: "Maths financières", dispo: false }
+      { id: "comptabilite", nom: "Comptabilité", dispo: false, fichier: "comptabilite_data.js", fichiers: ["comptabilite_data.js", "compta_data.js"] },
+      { id: "economie_politique", nom: "Économie politique", dispo: false, fichier: "economie_politique_data.js", fichiers: ["economie_politique_data.js", "economie_data.js", "eco_po_data.js"] },
+      { id: "droit", nom: "Droit", dispo: false, fichier: "droit_data.js", fichiers: ["droit_data.js", "droit_commercial_data.js"] },
+      { id: "maths_financieres", nom: "Maths financières", dispo: false, fichier: "maths_financieres_data.js", fichiers: ["maths_financieres_data.js", "mathematiques_financieres_data.js", "math_fin_data.js"] }
     ]
   },
   {
     section: "Section Sociale",
     cours: [
-      { id: "sociologie", nom: "Sociologie", dispo: false },
-      { id: "animation", nom: "Animation rurale/urbaine", dispo: false },
-      { id: "legislation_sociale", nom: "Législation sociale", dispo: false },
-      { id: "psychologie_sociale", nom: "Psychologie sociale", dispo: true, fichier: "psychologie_sociale_data.js" }
+      { id: "sociologie", nom: "Sociologie", dispo: false, fichier: "sociologie_data.js", fichiers: ["sociologie_data.js", "socio_data.js"] },
+      { id: "animation", nom: "Animation rurale/urbaine", dispo: false, fichier: "animation_data.js", fichiers: ["animation_data.js", "animation_sociale_data.js", "animation_rurale_data.js"] },
+      { id: "legislation_sociale", nom: "Législation sociale", dispo: false, fichier: "legislation_sociale_data.js", fichiers: ["legislation_sociale_data.js", "legislation_data.js"] },
+      { id: "psychologie_sociale", nom: "Psychologie sociale", dispo: true, fichier: "psychologie_sociale_data.js", fichiers: ["psychologie_sociale_data.js"] }
     ]
   },
   {
     section: "Section Nutrition",
     cours: [
-      { id: "dietetique", nom: "Diététique", dispo: false },
-      { id: "anatomie", nom: "Anatomie", dispo: false },
-      { id: "pathologie", nom: "Pathologie", dispo: false },
-      { id: "hygiene", nom: "Hygiène & assainissement", dispo: false }
+      { id: "dietetique", nom: "Diététique", dispo: false, fichier: "dietetique_data.js", fichiers: ["dietetique_data.js"] },
+      { id: "anatomie", nom: "Anatomie", dispo: false, fichier: "anatomie_data.js", fichiers: ["anatomie_data.js", "anatomie_physiologie_data.js"] },
+      { id: "pathologie", nom: "Pathologie", dispo: false, fichier: "pathologie_data.js", fichiers: ["pathologie_data.js", "pathologie_nutrition_data.js"] },
+      { id: "hygiene", nom: "Hygiène & assainissement", dispo: false, fichier: "hygiene_data.js", fichiers: ["hygiene_data.js", "hygiene_assainissement_data.js"] }
     ]
   },
   {
     section: "Section Agronomie & Vétérinaire",
     cours: [
-      { id: "phytotechnie", nom: "Phytotechnie", dispo: false },
-      { id: "zootechnie", nom: "Zootechnie", dispo: false },
-      { id: "pedologie", nom: "Pédologie", dispo: true, fichier: "pedologie_data.js" },
-      { id: "pathologie_animale", nom: "Pathologie animale", dispo: false }
+      { id: "phytotechnie", nom: "Phytotechnie", dispo: false, fichier: "phytotechnie_data.js", fichiers: ["phytotechnie_data.js"] },
+      { id: "zootechnie", nom: "Zootechnie", dispo: false, fichier: "zootechnie_data.js", fichiers: ["zootechnie_data.js"] },
+      { id: "pedologie", nom: "Pédologie", dispo: true, fichier: "pedologie_data.js", fichiers: ["pedologie_data.js"] },
+      { id: "pathologie_animale", nom: "Pathologie animale", dispo: true, fichier: "pathologie_animale_data.js", fichiers: ["pathologie_animale_data.js"] }
     ]
   }
 ];
@@ -579,7 +845,7 @@ window.SECTIONS_OFFICIELLES = [
   /* --- Cache LRU en mémoire pour les cours --- */
   var courseCache = new Map();
   var loadingPromises = {};
-  var BASE_COURSE_TOTALS = { anglais_lit: 500, anglais: 300, geo: 350, chimie: 1200, histoire_ecm: 500, pedagogie: 500, philosophie: 150, psychologie: 500, didactiques: 750, francais: 300, francais_lit: 300, psychologie_sociale: 300, latin: 500, pedologie: 250 };
+  var BASE_COURSE_TOTALS = { anglais_lit: 500, anglais: 300, geo: 350, chimie: 1200, histoire_ecm: 500, latin: 500, pathologie_animale: 300, pedagogie: 500, philosophie: 150, psychologie: 500, didactiques: 750, francais: 300, francais_lit: 300, psychologie_sociale: 300, pedologie: 250 };
   var courseTotalsMem = {};
 
   function getCourseMeta(id){
@@ -592,15 +858,45 @@ window.SECTIONS_OFFICIELLES = [
     return null;
   }
 
+  function getAppShareUrl(){
+    try {
+      var loc = window.location;
+      var path = loc.pathname || '';
+      if (!path.endsWith('app.html')) {
+        path = path.replace(/\/+$/, '') + '/app.html';
+      }
+      return loc.origin + path;
+    } catch(e) {
+      return 'https://recto-exetat.vercel.app/app.html';
+    }
+  }
+
   function courseFileName(id){
+    if (typeof data !== 'undefined' && data && data.customCourseFiles && data.customCourseFiles[id]) {
+      return data.customCourseFiles[id];
+    }
     var info = getCourseMeta(id);
-    if (info && info.meta.fichier) return info.meta.fichier;
+    if (info && info.meta && info.meta.fichier) return info.meta.fichier;
     return id + '_data.js';
+  }
+
+  function courseCandidateFiles(c){
+    var list = [];
+    if (typeof data !== 'undefined' && data && data.customCourseFiles && data.customCourseFiles[c.id]) {
+      list.push(data.customCourseFiles[c.id]);
+    }
+    if (c.fichier && list.indexOf(c.fichier) === -1) list.push(c.fichier);
+    if (c.fichiers) {
+      c.fichiers.forEach(function(f){ if (list.indexOf(f) === -1) list.push(f); });
+    }
+    var defName = c.id + '_data.js';
+    if (list.indexOf(defName) === -1) list.push(defName);
+    return list;
   }
 
   function estCoursDispo(c){
     if (!c) return false;
-    return !!(c.dispo || (BASE_COURSE_TOTALS && BASE_COURSE_TOTALS[c.id] > 0) || courseCache.has(c.id) || (typeof data !== 'undefined' && data && ((data.detectedCourses && data.detectedCourses[c.id]) || (data.courseTotalsCache && data.courseTotalsCache[c.id] > 0))));
+    return !!(c.dispo || (BASE_COURSE_TOTALS && BASE_COURSE_TOTALS[c.id] > 0) || courseCache.has(c.id) || (typeof data !== 'undefined' && data && ((data.detectedCourses && data.detectedCourses[c.id]) || (data.customCourseFiles && data.customCourseFiles[c.id]) || (data.courseTotalsCache && data.courseTotalsCache[c.id] > 0))));
   }
 
   function countCourseQuestions(norm){
@@ -1259,6 +1555,7 @@ window.SECTIONS_OFFICIELLES = [
         '<div class="ab-s"><button class="chip mini selecteur" data-a="ouvrirTiroir"><span class="chip-lbl">' + esc(c.name) + '</span> ▾</button>' + horsLigne + '</div>' +
       '</div>' +
       '<div class="appbar-actions">' +
+        '<button class="iconbtn" data-a="ouvrirModalePartage" aria-label="Partager sur WhatsApp et Code QR" title="Partager" style="width:38px;height:38px;font-size:16px">📲</button>' +
         '<button class="btn small' + (data.pro ? ' light' : ' ghost') + '" data-a="btnChatIa" style="min-height:38px;padding:0 10px;font-size:13px;white-space:nowrap">🤖 Chat IA</button>' +
         '<button class="chip mini" data-a="modalPro">' + (data.pro ? 'Pro à vie' : 'Pro') + '</button>' +
       '</div>' +
@@ -1305,7 +1602,10 @@ window.SECTIONS_OFFICIELLES = [
       '<header class="appbar">' +
         '<button class="burger" data-a="ouvrirTiroir" aria-label="Ouvrir le menu des sections">☰</button>' +
         '<div class="ab-t"><div class="ab-n">Recto</div><div class="ab-s">Examen d’État RDC 2027</div></div>' +
-        '<button class="btn small ghost" data-a="btnChatIa">🤖 Chat IA</button>' +
+        '<div class="appbar-actions">' +
+          '<button class="btn small whatsapp" data-a="ouvrirModalePartage" style="min-height:38px;padding:0 10px;font-size:13px">📲 Partager</button>' +
+          '<button class="btn small ghost" data-a="btnChatIa" style="min-height:38px;padding:0 10px;font-size:13px">🤖 Chat IA</button>' +
+        '</div>' +
       '</header>' +
       '<div class="landing-hero">' +
         '<div class="landing-badge">🇨🇩 LA RÉFÉRENCE NATIONALE</div>' +
@@ -1332,7 +1632,8 @@ window.SECTIONS_OFFICIELLES = [
           '<span>Questions conformes aux épreuves réelles avec résolutions étape par étape.</span>' +
         '</div>' +
       '</div>' +
-      '<button class="btn full" data-a="ouvrirTiroir" style="margin-top:20px">📚 Explorer les 8 sections et matières</button>' +
+      '<button class="btn full whatsapp" data-a="ouvrirModalePartage" style="margin-top:16px;font-size:15px">📲 Partager sur WhatsApp &amp; Code QR</button>' +
+      '<button class="btn ghost full" data-a="ouvrirTiroir" style="margin-top:8px">📚 Explorer les 8 sections et 32 matières</button>' +
       '<p class="foot" style="text-align:center">Conforme au programme national de l’Inspection Générale de l’Éducation en RDC.</p>' +
     '</div>';
   }
@@ -1568,7 +1869,11 @@ window.SECTIONS_OFFICIELLES = [
       '<div class="srow"><div class="st"><b>Exporter ma progression</b><span>Conserver cartes, favoris et paquets (.json)</span></div><button class="btn small ghost" data-a="exporterSauvegarde">Exporter</button></div>' +
       '<div class="srow"><div class="st"><b>Importer une sauvegarde</b><span>Restaurer depuis un fichier .json</span></div><label class="btn small ghost" style="margin:0;cursor:pointer">Importer<input type="file" id="importSauvegarde" accept=".json,application/json" style="display:none"></label></div></div>' +
       '<div class="shead">ID de cet appareil</div><div class="group"><div class="srow"><div class="st"><b>Identifiant unique</b><span>' + esc(data.devId) + '</span></div>' +
-      '<button class="btn small ghost" data-a="copierId">Copier</button></div></div>';
+      '<button class="btn small ghost" data-a="copierId">Copier</button></div></div>' +
+      '<div class="shead">Partage &amp; Entraide</div><div class="group">' +
+      '<div class="srow"><div class="st"><b>Partager l’application</b><span>WhatsApp &amp; Code QR scannable hors-ligne</span></div><button class="btn small whatsapp" data-a="ouvrirModalePartage">Partager</button></div>' +
+      '<div class="srow"><div class="st"><b>Détection des cours GitHub</b><span>Vérifier les nouveaux fichiers déployés</span></div><button class="btn small ghost" data-a="forcerDetectionCours">Vérifier</button></div>' +
+      '<div class="srow"><div class="st"><b>Importer un cours (.js)</b><span>Charger un fichier reçu par WhatsApp ou Bluetooth</span></div><label class="btn small ghost" style="margin:0;cursor:pointer">Importer .js<input type="file" id="importFichierCoursSettings" accept=".js" style="display:none"></label></div></div>';
 
     if (!isStandalone && (deferredInstallPrompt || isIOS)) {
       h += '<div class="shead">Application hors-ligne</div><div class="group"><div class="srow"><div class="st"><b>Installer Recto</b><span>Accès direct sans navigateur</span></div>' +
@@ -1782,6 +2087,49 @@ window.SECTIONS_OFFICIELLES = [
         '<p class="sub">Pour réviser 100 % hors-ligne depuis votre écran d’accueil :</p>' +
         '<div class="pub-ia">1. Touchez le bouton <b>Partager</b> (carré avec flèche vers le haut) dans Safari.<br><br>2. Faites défiler et touchez <b>Sur l’écran d’accueil</b>.</div>' +
         '<button class="btn full" data-a="fermerModale">Compris</button>';
+    } else if (ui.modal === 'partager') {
+      var shareUrl = getAppShareUrl();
+      var msgWhatsapp = "🎓 *RECTO – Examen d'État RDC 2027* 🇨🇩\n" +
+        "Plateforme d'excellence pour préparer et réussir l'Examen d'État !\n" +
+        "📚 Plus de 6 700 questions officielles (DIPROMAD), 15+ matières complètes, fiches de révision et mode 100% hors-ligne.\n\n" +
+        "👉 Ouvre l'application ici :\n" + shareUrl + "\n\n" +
+        "Partage avec tes camarades de classe et dans tes groupes de promotion ! 🚀";
+      var waLink = "https://api.whatsapp.com/send?text=" + encodeURIComponent(msgWhatsapp);
+      var aSupportShare = (typeof navigator !== 'undefined' && !!navigator.share);
+
+      h += '<div class="partage-box">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
+          '<h2 style="margin:0;font-size:22px">📲 Partager Recto</h2>' +
+          '<button class="iconbtn" data-a="fermerModale" aria-label="Fermer">✕</button>' +
+        '</div>' +
+        '<p class="sub" style="margin:4px 0 10px;font-size:14px">Fais scanner ce code QR par un camarade ou partage le lien directement sur WhatsApp :</p>' +
+        
+        '<div class="qr-cadre">' +
+          '<canvas id="qrCodeCanvas" width="210" height="210"></canvas>' +
+          '<span style="display:block;margin-top:8px;font-size:12px;font-weight:700;color:var(--muted)">Scanner pour réviser l’Exétat</span>' +
+        '</div>' +
+
+        '<div class="share-url-box">' +
+          '<input type="text" id="champUrlPartage" readonly value="' + esc(shareUrl) + '">' +
+          '<button class="btn small" data-a="copierLienPartage" style="min-height:36px;padding:0 12px;font-size:12.5px">Copier</button>' +
+        '</div>' +
+
+        '<div style="display:flex;flex-direction:column;gap:10px;margin-top:12px">' +
+          '<a class="btn full whatsapp" href="' + waLink + '" target="_blank" rel="noopener" style="font-size:15px;min-height:48px">' +
+            '💬 Envoyer sur WhatsApp' +
+          '</a>' +
+          (aSupportShare ? '<button class="btn full ghost" data-a="partageNatif" style="min-height:44px;font-size:14px">📤 Autres applications...</button>' : '') +
+        '</div>' +
+
+        '<div class="pub-ia" style="text-align:left;margin-top:14px;font-size:13px;line-height:1.4">' +
+          '<b>🔄 Détection automatique :</b> Tout nouveau fichier de cours (ex: <code>mathematiques_data.js</code>) déployé sur GitHub / Vercel est détecté automatiquement sans réinstaller.' +
+          '<div style="display:flex;gap:8px;margin-top:8px">' +
+            '<button class="btn small ghost full" data-a="forcerDetectionCours" style="min-height:36px;font-size:12.5px">🔄 Actualiser les cours sur GitHub</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<button class="btn full ghost" data-a="fermerModale" style="margin-top:10px">Fermer</button>' +
+      '</div>';
     }
     return h + '</div></div>';
   }
@@ -1837,6 +2185,14 @@ window.SECTIONS_OFFICIELLES = [
       app.className = 'wrap' + (aBarreOnglets ? ' hasbar' : '');
       app.innerHTML = h + (aBarreOnglets ? barreNavigation() : '') + vueModale();
       majTiroirSections();
+      if (ui.modal === 'partager') {
+        setTimeout(function(){
+          var canvas = document.getElementById('qrCodeCanvas');
+          if (canvas && window.RECTO_QR) {
+            window.RECTO_QR.dessiner(canvas, getAppShareUrl(), 210);
+          }
+        }, 10);
+      }
     } catch (err) {
       app.className = 'wrap';
       app.innerHTML = '<div class="loader-box"><h2>Une erreur est survenue</h2><p class="sub">' + esc(err && err.message ? err.message : 'Erreur inattendue') + '</p>' +
@@ -1925,53 +2281,142 @@ window.SECTIONS_OFFICIELLES = [
 
   var lastCourseScanAt = 0;
   var courseScanPromise = null;
+
+  function sonderFichierJs(url){
+    return fetch(url + '?_cb=' + Date.now(), { method: 'GET', cache: 'no-store' })
+      .then(function(res){
+        if (!res.ok) return { ok: false };
+        var ct = (res.headers && res.headers.get('content-type')) || '';
+        if (/text\/html/i.test(ct)) return { ok: false };
+        return res.text().then(function(txt){
+          var start = (txt || '').slice(0, 450);
+          var estHtml = /<!DOCTYPE|<html|<head|<body/i.test(start);
+          var estJs = /RECTO|window\.|COURSE_|LZ\(|var\s+|const\s+|function|\/\//i.test(start);
+          if (!estHtml && estJs) {
+            return { ok: true, snippet: start };
+          }
+          return { ok: false };
+        });
+      })
+      .catch(function(){ return { ok: false }; });
+  }
+
   function detecterNouveauxCours(force){
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
     var now = Date.now();
-    if (!force && lastCourseScanAt && (now - lastCourseScanAt) < 30000) return Promise.resolve(false);
+    if (!force && lastCourseScanAt && (now - lastCourseScanAt) < 20000) return Promise.resolve(false);
     if (courseScanPromise) return courseScanPromise;
     lastCourseScanAt = now;
 
     var candidats = [];
     window.SECTIONS_OFFICIELLES.forEach(function(sec){
       (sec.cours || []).forEach(function(c){
-        if (c && !c.dispo) candidats.push(c);
+        if (c && (!c.dispo || !courseCache.has(c.id))) {
+          candidats.push(c);
+        }
       });
     });
-    if (!candidats.length) return Promise.resolve(false);
+
+    if (!candidats.length) {
+      if (force) afficherToast("Toutes les matières sont synchronisées.");
+      return Promise.resolve(false);
+    }
+
+    if (force) afficherToast("Recherche de nouveaux cours sur GitHub / Vercel...");
 
     courseScanPromise = Promise.all(candidats.map(function(c){
-      var url = './' + courseFileName(c.id);
-      return fetch(url, { method: 'HEAD', cache: 'no-store' }).then(function(res){
-        var ct = (res.headers && res.headers.get('content-type')) || '';
-        return { id: c.id, ok: !!(res.ok && !/(text\/html)/i.test(ct)) };
-      }).catch(function(){
-        return { id: c.id, ok: null };
+      var files = courseCandidateFiles(c);
+      var chain = Promise.resolve({ ok: false });
+      files.forEach(function(fname){
+        chain = chain.then(function(resPrev){
+          if (resPrev.ok) return resPrev;
+          return sonderFichierJs('./' + fname).then(function(probe){
+            if (probe.ok) return { ok: true, file: fname, id: c.id, course: c };
+            return { ok: false };
+          });
+        });
+      });
+      return chain.then(function(resFinal){
+        return resFinal.ok ? resFinal : { ok: false, id: c.id, course: c };
       });
     })).then(function(results){
       courseScanPromise = null;
       var changed = false;
+      var nouveauxTrouves = [];
       if (!data.detectedCourses) data.detectedCourses = {};
+      if (!data.customCourseFiles) data.customCourseFiles = {};
+
       results.forEach(function(r){
-        if (r.ok === true && !data.detectedCourses[r.id]) {
-          data.detectedCourses[r.id] = true;
-          changed = true;
-        } else if (r.ok === false && data.detectedCourses[r.id]) {
-          delete data.detectedCourses[r.id];
-          changed = true;
+        if (r.ok && r.file) {
+          if (!data.detectedCourses[r.id] || data.customCourseFiles[r.id] !== r.file) {
+            data.detectedCourses[r.id] = r.file;
+            data.customCourseFiles[r.id] = r.file;
+            r.course.fichier = r.file;
+            r.course.dispo = true;
+            nouveauxTrouves.push(r.course.nom);
+            changed = true;
+          }
         }
       });
+
       if (changed) {
         save();
         majTiroirSections();
-        if (ui.view === 'progress' || ui.view === 'landing') render();
+        if (ui.view === 'progress' || ui.view === 'landing' || ui.view === 'home') render();
+        afficherToast("🎉 Nouveau cours prêt : " + nouveauxTrouves.join(', ') + " !");
+      } else if (force) {
+        var nbDispo = 0;
+        window.SECTIONS_OFFICIELLES.forEach(function(sec){
+          (sec.cours || []).forEach(function(c){ if (estCoursDispo(c)) nbDispo++; });
+        });
+        afficherToast("Vérification terminée : " + nbDispo + " matières prêtes.");
       }
       return changed;
     }).catch(function(){
       courseScanPromise = null;
+      if (force) afficherToast("Erreur lors de la vérification réseau.");
       return false;
     });
+
     return courseScanPromise;
+  }
+
+  function importerFichierCoursLocal(file){
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function(e){
+      try {
+        var content = e.target.result;
+        var s = document.createElement('script');
+        s.text = content;
+        document.body.appendChild(s);
+        s.remove();
+        (window.RECTO_COURSES || []).forEach(putCourseInCache);
+        var charge = null;
+        window.SECTIONS_OFFICIELLES.forEach(function(sec){
+          sec.cours.forEach(function(c){
+            if (courseCache.has(c.id)) {
+              c.dispo = true;
+              if (!data.detectedCourses) data.detectedCourses = {};
+              data.detectedCourses[c.id] = true;
+              charge = c;
+            }
+          });
+        });
+        save();
+        majTiroirSections();
+        if (charge) {
+          afficherToast("Matière « " + charge.nom + " » importée avec succès !");
+          ouvrirCoursParId(charge.id);
+        } else {
+          afficherToast("Cours importé !");
+          render();
+        }
+      } catch(err){
+        afficherToast("Erreur lecture fichier : " + (err.message || err));
+      }
+    };
+    reader.readAsText(file);
   }
 
   async function executerRechercheIA(questionTexte){
@@ -2088,6 +2533,10 @@ window.SECTIONS_OFFICIELLES = [
         }
       };
       reader.readAsText(file);
+    } else if (e.target && (e.target.id === 'importFichierCours' || e.target.id === 'importFichierCoursSettings')) {
+      var courseFile = e.target.files && e.target.files[0];
+      if (courseFile) importerFichierCoursLocal(courseFile);
+      e.target.value = '';
     }
   });
 
@@ -2388,6 +2837,42 @@ window.SECTIONS_OFFICIELLES = [
       aiMemCache.clear();
       try { localStorage.removeItem(AI_CACHE_KEY); } catch(err){}
       afficherToast("Cache du Chat IA vidé.");
+    }
+    else if (a === 'ouvrirModalePartage') {
+      ui.modal = 'partager';
+      var drw = document.getElementById('drawer');
+      var bdr = document.getElementById('drawerBackdrop');
+      if (drw) drw.classList.remove('ouvert');
+      if (bdr) bdr.classList.remove('ouvert');
+      render();
+    }
+    else if (a === 'copierLienPartage') {
+      var linkUrl = getAppShareUrl();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(linkUrl).then(function(){
+          afficherToast("Lien copié dans le presse-papier !");
+        }).catch(function(){
+          var inEl = document.getElementById('champUrlPartage');
+          if (inEl) { inEl.select(); document.execCommand('copy'); }
+          afficherToast("Lien copié !");
+        });
+      } else {
+        var inEl = document.getElementById('champUrlPartage');
+        if (inEl) { inEl.select(); document.execCommand('copy'); }
+        afficherToast("Lien copié !");
+      }
+    }
+    else if (a === 'partageNatif') {
+      if (navigator.share) {
+        navigator.share({
+          title: "Recto – Exétat RDC 2027",
+          text: "Plateforme d'excellence pour préparer l'Examen d'État en RDC (6 700+ questions officielles, mode 100% hors-ligne).",
+          url: getAppShareUrl()
+        }).catch(function(){});
+      }
+    }
+    else if (a === 'forcerDetectionCours') {
+      detecterNouveauxCours(true);
     }
   });
 
